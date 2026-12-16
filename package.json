@@ -1,0 +1,15 @@
+{
+  "name": "clipman",
+  "version": "0.1.0",
+  "description": "Gestor de portapapeles minimalista y multiplataforma",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icons": "python3 tools/gen_icons.py && tauri icon src-tauri/icons/appicon.png"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

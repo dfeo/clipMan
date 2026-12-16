@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>clipMan</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main id="app">
+    <header id="searchbox">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+        <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              d="M10.5 3.5a7 7 0 1 1 0 14 7 7 0 0 1 0-14Zm5.2 12.2 4.8 4.8" />
+      </svg>
+      <input id="search" type="text" placeholder="Buscar en el historial…" spellcheck="false"
+             autocomplete="off" aria-label="Buscar en el historial" />
+    </header>
+
+    <section id="list" aria-label="Historial del portapapeles"></section>
+
+    <section id="empty" hidden>
+      <svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true">
+        <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="5.5" y="5.5" width="13" height="15.5" rx="2.5" />
+          <rect x="9" y="3" width="6" height="4" rx="1.4" />
+          <path d="M9 11h6M9 14.5h6M9 18h3.5" />
+        </g>
+      </svg>
+      <p id="empty-title">Tu historial está vacío</p>
+      <p id="empty-sub">Copia texto en cualquier app y aparecerá aquí.</p>
+    </section>
+
+    <div id="hint" hidden>
+      <span id="hint-text"></span>
+      <button id="hint-close" title="Cerrar aviso">✕</button>
+    </div>
+
+    <footer id="footer"></footer>
+  </main>
+
+  <script src="main.js"></script>
+</body>
+</html>
