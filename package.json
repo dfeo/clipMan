@@ -1,6 +1,6 @@
 {
   "name": "clipman",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Gestor de portapapeles minimalista y multiplataforma",
   "private": true,
   "scripts": {

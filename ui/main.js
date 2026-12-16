@@ -54,11 +54,7 @@ function firstLine(t) {
 }
 
 function metaOf(it) {
-  const lines = it.text.split('\n').length;
-  const parts = [rel(it.ts)];
-  if (lines > 1) parts.push(`${lines} líneas`);
-  else if (it.text.length > 60) parts.push(`${it.text.length.toLocaleString('es-ES')} caracteres`);
-  return parts.join(' · ');
+  return rel(it.ts);
 }
 
 /* ---------- Render ---------- */

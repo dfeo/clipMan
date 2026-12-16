@@ -108,6 +108,14 @@ fn load_state(app: &AppHandle) -> AppState {
         if let Ok(mut v) = serde_json::from_slice::<Vec<Item>>(&raw) {
             v.retain(|i| !i.text.trim().is_empty());
             sort_items(&mut v);
+            // IDs frescos y únicos: los persistidos pueden colisionar con los
+            // que genere esta sesión (el contador SEQ se reinicia al arrancar).
+            let mut max_id = 0u64;
+            for (idx, item) in v.iter_mut().enumerate() {
+                item.id = idx as u64 + 1;
+                max_id = item.id;
+            }
+            SEQ.store(max_id + 1, Ordering::Relaxed);
             st.items = v;
         }
     }
