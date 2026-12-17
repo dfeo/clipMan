@@ -98,10 +98,10 @@ function rowEl(it) {
   row.append(content, actions);
 
   row.addEventListener('click', () => invoke('select_item', { id: it.id }));
-  // Clic derecho: fijar/quitar
+  // Clic derecho: menú contextual (fijar / eliminar).
   row.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    invoke('pin_item', { id: it.id, pinned: !it.pinned });
+    openCtxMenu(e.clientX, e.clientY, it);
   });
 
   return row;
@@ -176,9 +176,66 @@ document.getElementById('hint-close').addEventListener('click', () => {
   clearTimeout(hintTimer);
 });
 
+/* ---------- Menú contextual ---------- */
+
+const ctxEl = document.getElementById('ctxmenu');
+
+function closeCtxMenu() {
+  ctxEl.hidden = true;
+  ctxEl.textContent = '';
+}
+
+function ctxItem(label, danger, action) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = danger ? 'ctx-item danger' : 'ctx-item';
+  btn.textContent = label;
+  btn.addEventListener('click', () => {
+    closeCtxMenu();
+    action();
+  });
+  return btn;
+}
+
+function openCtxMenu(x, y, it) {
+  ctxEl.textContent = '';
+  ctxEl.append(
+    ctxItem(it.pinned ? 'Quitar de fijados' : 'Fijar', false, () => {
+      invoke('pin_item', { id: it.id, pinned: !it.pinned });
+    }),
+    ctxItem('Eliminar', true, () => {
+      invoke('delete_item', { id: it.id });
+    }),
+  );
+  ctxEl.hidden = false;
+  // Ajustar a los límites de la ventana emergente.
+  const left = Math.max(6, Math.min(x, window.innerWidth - ctxEl.offsetWidth - 6));
+  const top = Math.max(6, Math.min(y, window.innerHeight - ctxEl.offsetHeight - 6));
+  ctxEl.style.left = `${left}px`;
+  ctxEl.style.top = `${top}px`;
+}
+
+ctxEl.addEventListener('contextmenu', (e) => e.preventDefault());
+// Sin menú nativo del WebView en el resto de la ventana.
+window.addEventListener('contextmenu', (e) => e.preventDefault());
+// Cerrar al hacer clic fuera o al desplazar la lista.
+window.addEventListener('mousedown', (e) => {
+  if (!ctxEl.hidden && !ctxEl.contains(e.target)) closeCtxMenu();
+});
+listEl.addEventListener('scroll', closeCtxMenu);
+
 /* ---------- Atajos dentro de la ventana ---------- */
 
 window.addEventListener('keydown', (e) => {
+  // Con el menú abierto: Escape/Enter solo lo cierran; el resto de teclas
+  // cierran el menú y siguen su curso (p. ej. escribir busca).
+  if (!ctxEl.hidden) {
+    closeCtxMenu();
+    if (e.key === 'Escape' || e.key === 'Enter') {
+      e.preventDefault();
+      return;
+    }
+  }
   if (e.key === 'ArrowDown') {
     e.preventDefault();
     moveSelection(1);
@@ -206,6 +263,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 searchEl.addEventListener('input', () => {
+  closeCtxMenu();
   selectedId = null;
   render();
 });
@@ -234,16 +292,19 @@ listen('clipman:history', (ev) => {
 });
 
 listen('clipman:show', () => {
+  closeCtxMenu();
   searchEl.value = '';
   selectedId = null;
   render();
   searchEl.focus();
 });
 
-listen('clipman:paste-failed', () => {
+listen('clipman:paste-failed', (ev) => {
   showHint(isMac
     ? 'Para pegar automáticamente, concede acceso de Accesibilidad a clipMan: Ajustes → Privacidad y seguridad → Accesibilidad.'
     : 'No se pudo simular el pegado. El texto ya está en el portapapeles; pega con Ctrl+V.');
+  // La ventana se ocultó tras la selección: reabrirla para que el aviso se vea.
+  if (ev.payload === true) invoke('show_popup_cmd').catch(() => {});
 });
 
 invoke('get_state')

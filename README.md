@@ -11,7 +11,8 @@ Estilo limpio al que Maccy te tiene acostumbrado, en techos de Rust + Tauri.
 - 🔍 **Búsqueda instantánea** mientras escribes.
 - ⌨️ **Atajo global** para invocar la ventana en cualquier app.
 - 📌 **Fijar favoritos** para que nunca se pierdan (sección superior).
-- 📋 **Auto-pegado**: al elegir un elemento se copia y se pega en la app activa.
+- 📋 **Auto-pegado (opcional)**: desactivado por defecto — elegir un elemento
+  solo lo copia. Se activa desde el menú de la bandeja del sistema.
 - 🗑️ Borrar elementos sueltos o vaciar el historial completo.
 - 🌗 **Tema claro/oscuro automático** según el sistema.
 - 💾 Historial persistente entre sesiones (JSON local, sin nube).
@@ -35,7 +36,7 @@ Estilo limpio al que Maccy te tiene acostumbrado, en techos de Rust + Tauri.
 | `↵` | Copiar y pegar |
 | `⇧↵` | Solo copiar (sin pegar) |
 | `⌘⌫` / `Ctrl+Supr` | Eliminar elemento |
-| clic derecho | Fijar / quitar fijado |
+| clic derecho | Menú del elemento (fijar · eliminar) |
 | `esc` | Cerrar |
 
 ## Desarrollo
@@ -59,7 +60,8 @@ npm run build    # binario + instaladores en src-tauri/target/release/bundle/
 
 - **macOS**: para el auto-pegado, la primera vez concede clipMan en
   *Ajustes → Privacidad y seguridad → Accesibilidad*. Sin el permiso, la app
-  sigue funcionando: copia el elemento y puedes pegar manualmente con `⌘V`.
+  sigue funcionando: copia el elemento, te avisa con un mensaje y puedes
+  pegar manualmente con `⌘V`.
 - **Windows**: WebView2 (ya incluido en Windows 10/11).
 - **Linux**: el pegado simulado usa `libxdo` (X11). En Wayland los atajos
   globales pueden requerir configuración del compositor.

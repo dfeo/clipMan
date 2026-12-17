@@ -241,3 +241,39 @@ kbd {
   border-radius: 4px;
   padding: 1px 4px;
 }
+
+/* ---------- Menú contextual ---------- */
+
+#ctxmenu {
+  position: fixed;
+  z-index: 40;
+  min-width: 148px;
+  padding: 4px;
+  background: var(--bg);
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28), 0 0 0 0.5px rgba(0, 0, 0, 0.18);
+}
+
+#ctxmenu[hidden] { display: none; }
+
+.ctx-item {
+  display: block;
+  width: 100%;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ctx-item:hover { background: var(--accent); color: var(--accent-fg); }
+
+.ctx-item.danger { color: #d70015; }
+@media (prefers-color-scheme: dark) {
+  .ctx-item.danger { color: #ff453a; }
+}
+.ctx-item.danger:hover { background: #e0362c; color: #fff; }

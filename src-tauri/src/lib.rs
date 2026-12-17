@@ -50,7 +50,9 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             max_items: 200,
-            paste_on_select: true,
+            // Auto-pegado desactivado por defecto: seleccionar solo copia.
+            // Se activa desde el menú de la bandeja ("Pegar automáticamente").
+            paste_on_select: false,
             hotkey: "CmdOrCtrl+Shift+V".to_string(),
             watch_interval_ms: 450,
         }
@@ -214,9 +216,36 @@ fn paste_into_active_app(app: AppHandle) {
         })();
         if let Err(err) = result {
             eprintln!("clipMan: no se pudo simular el pegado: {err}");
-            let _ = app.emit("clipman:paste-failed", ());
+            // La ventana ya está oculta: la interfaz la vuelve a mostrar
+            // para que el aviso sea visible (payload `true` = reabrir).
+            let _ = app.emit("clipman:paste-failed", true);
         }
     });
+}
+
+/// ¿Tiene clipMan permiso de Accesibilidad (macOS)? Es imprescindible para
+/// simular el Cmd+V del auto-pegado.
+#[cfg(target_os = "macos")]
+fn accessibility_trusted() -> bool {
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        fn AXIsProcessTrusted() -> u8;
+    }
+    unsafe { AXIsProcessTrusted() != 0 }
+}
+
+/// Devuelve `true` si el auto-pegado debe abortarse por falta de permisos.
+/// En macOS comprueba Accesibilidad y avisa por la interfaz.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+fn paste_permission_missing(app: &AppHandle) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        if !accessibility_trusted() {
+            let _ = app.emit("clipman:paste-failed", false);
+            return true;
+        }
+    }
+    false
 }
 
 fn hide_popup<R: Runtime>(app: &AppHandle<R>) {
@@ -388,19 +417,38 @@ fn select_item(app: AppHandle, state: State<'_, Mutex<AppState>>, id: u64, paste
         let Some(pos) = st.items.iter().position(|i| i.id == id) else { return };
         let mut it = st.items.remove(pos);
         it.ts = now_ms();
+        // Capturar el texto ANTES de reordenar: sort_items antepone los
+        // fijados, así que items[0] no siempre es el item seleccionado.
+        let text = it.text.clone();
         st.items.insert(0, it);
         sort_items(&mut st.items);
-        let text = st.items[0].text.clone();
         st.skip_text = Some(text.clone());
         save_items(&app, &st.items);
         (text, st.items.clone(), paste.unwrap_or(st.settings.paste_on_select))
     };
     publish(&app, &items);
     write_clipboard_main(&app, text);
-    hide_popup(&app);
-    if do_paste {
-        paste_into_active_app(app);
+
+    if !do_paste {
+        hide_popup(&app);
+        return;
     }
+
+    // macOS: sin permiso de Accesibilidad el pegado no puede funcionar.
+    // No cerrar la ventana en silencio: avisar con la UI todavía visible.
+    if paste_permission_missing(&app) {
+        return;
+    }
+
+    // En macOS, win.hide() solo hace orderOut: la app sigue activa y el foco
+    // no vuelve a la app anterior, así que el Cmd+V simulado no llega a
+    // destino. Ocultar la app completa (NSApp.hide) sí devuelve el foco.
+    #[cfg(target_os = "macos")]
+    let _ = app.hide();
+    #[cfg(not(target_os = "macos"))]
+    hide_popup(&app);
+
+    paste_into_active_app(app);
 }
 
 #[tauri::command]
@@ -437,6 +485,11 @@ fn hide_popup_cmd(app: AppHandle) {
     hide_popup(&app);
 }
 
+#[tauri::command]
+fn show_popup_cmd(app: AppHandle) {
+    show_popup(&app);
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -449,7 +502,8 @@ pub fn run() {
             delete_item,
             pin_item,
             clear_history,
-            hide_popup_cmd
+            hide_popup_cmd,
+            show_popup_cmd
         ])
         .on_window_event(|window, event| {
             // Comportamiento tipo Maccy: la ventana se oculta al perder foco.
@@ -491,8 +545,21 @@ pub fn run() {
             register_hotkey(&handle, wanted_hotkey);
 
             // --- Bandeja del sistema ---
+            let paste_on_select = {
+                let state = handle.state::<Mutex<AppState>>();
+                let st = state.lock().unwrap();
+                st.settings.paste_on_select
+            };
             let show_item = MenuItem::with_id(app, "show", "Mostrar clipMan", true, None::<&str>)?;
             let clear_item = MenuItem::with_id(app, "clear", "Vaciar historial", true, None::<&str>)?;
+            let paste_item = CheckMenuItem::with_id(
+                app,
+                "paste",
+                "Pegar automáticamente",
+                true,
+                paste_on_select,
+                None::<&str>,
+            )?;
             let autostart_item = CheckMenuItem::with_id(
                 app,
                 "autostart",
@@ -507,16 +574,17 @@ pub fn run() {
             let sep3 = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(
                 app,
-                &[&show_item, &sep1, &clear_item, &sep2, &autostart_item, &sep3, &quit_item],
+                &[&show_item, &sep1, &clear_item, &sep2, &paste_item, &autostart_item, &sep3, &quit_item],
             )?;
 
             let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
 
+            let paste_handle = paste_item.clone();
             let builder = TrayIconBuilder::with_id("main")
                 .tooltip("clipMan")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id().as_ref() {
+                .on_menu_event(move |app, event| match event.id().as_ref() {
                     "show" => toggle_popup(app),
                     "clear" => {
                         let st = app.state::<Mutex<AppState>>();
@@ -524,6 +592,17 @@ pub fn run() {
                         s.items.retain(|i| i.pinned);
                         save_items(app, &s.items);
                         publish(app, &s.items);
+                    }
+                    "paste" => {
+                        // Toggle persistente del auto-pegado (paste_on_select).
+                        let st = app.state::<Mutex<AppState>>();
+                        let enabled = {
+                            let mut s = st.lock().unwrap();
+                            s.settings.paste_on_select = !s.settings.paste_on_select;
+                            s.settings.paste_on_select
+                        };
+                        save_settings(app, &st.lock().unwrap().settings);
+                        let _ = paste_handle.set_checked(enabled);
                     }
                     "autostart" => {
                         let al = app.autolaunch();
