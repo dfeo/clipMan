@@ -26,6 +26,10 @@ const DEFAULT_HOTKEY_OTHER: &str = "ctrl+shift+v";
 const MAX_TEXT_BYTES: usize = 100_000;
 const SHOW_GRACE_MS: u64 = 250;
 const PASTE_DELAY_MS: u64 = 180;
+/// Frecuencia con la que se revisa si hay que purgar el historial antiguo.
+const PRUNE_CHECK_MS: u64 = 15 * 60 * 1000;
+/// Días de retención predeterminados del historial no fijado.
+const DEFAULT_RETENTION_DAYS: u64 = 7;
 
 static SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -44,6 +48,9 @@ struct Settings {
     paste_on_select: bool,
     hotkey: String,
     watch_interval_ms: u64,
+    /// Días que se conserva el historial no fijado; 0 = sin límite de tiempo.
+    /// Los fijados («favoritos») nunca se purgan.
+    retention_days: u64,
 }
 
 impl Default for Settings {
@@ -55,6 +62,7 @@ impl Default for Settings {
             paste_on_select: false,
             hotkey: "CmdOrCtrl+Shift+V".to_string(),
             watch_interval_ms: 450,
+            retention_days: DEFAULT_RETENTION_DAYS,
         }
     }
 }
@@ -68,6 +76,8 @@ struct AppState {
     skip_text: Option<String>,
     /// Última vez que se mostró la ventana (para no ocultarla al instante).
     last_show_ms: u64,
+    /// Última pasada de la purga por antigüedad.
+    last_prune_ms: u64,
 }
 
 fn now_ms() -> u64 {
@@ -176,6 +186,25 @@ fn push_item(app: &AppHandle, st: &mut AppState, text: String) -> bool {
     st.items = kept;
     sort_items(&mut st.items);
     save_items(app, &st.items);
+    true
+}
+
+/// Purga por antigüedad («limpieza inteligente»): descarta los elementos no
+/// fijados anteriores a `retention_days` y conserva siempre los fijados.
+/// Devuelve `true` si se borró algo.
+fn prune_old_items(app: &AppHandle, st: &mut AppState) -> bool {
+    let days = st.settings.retention_days;
+    if days == 0 {
+        return false;
+    }
+    let cutoff = now_ms().saturating_sub(days.saturating_mul(86_400_000));
+    let before = st.items.len();
+    st.items.retain(|i| i.pinned || i.ts >= cutoff);
+    if st.items.len() == before {
+        return false;
+    }
+    save_items(app, &st.items);
+    publish(app, &st.items);
     true
 }
 
@@ -320,6 +349,15 @@ fn spawn_clipboard_watcher(app: AppHandle) {
             s.settings.watch_interval_ms.clamp(150, 3000)
         };
         thread::sleep(Duration::from_millis(interval_ms));
+        // Purga periódica del historial anterior a la retención configurada.
+        {
+            let state = app.state::<Mutex<AppState>>();
+            let mut st = state.lock().unwrap();
+            if now_ms().saturating_sub(st.last_prune_ms) > PRUNE_CHECK_MS {
+                st.last_prune_ms = now_ms();
+                prune_old_items(&app, &mut st);
+            }
+        }
         let Some(text) = read_clipboard_main(&app) else { continue };
         let changed = {
             let state = app.state::<Mutex<AppState>>();
@@ -532,9 +570,12 @@ pub fn run() {
                 let state = handle.state::<Mutex<AppState>>();
                 let mut st = state.lock().unwrap();
                 *st = load_state(&handle);
-                if !std::path::Path::new(&data_dir(&handle).join("settings.json")).exists() {
-                    save_settings(&handle, &st.settings);
-                }
+                // Guardar siempre: garantiza que los ajustes nuevos (p. ej.
+                // retention_days) queden en settings.json tras actualizar.
+                save_settings(&handle, &st.settings);
+                // Limpieza inicial de lo anterior a la retención.
+                prune_old_items(&handle, &mut st);
+                st.last_prune_ms = now_ms();
             }
 
             let wanted_hotkey = {
@@ -552,6 +593,19 @@ pub fn run() {
             };
             let show_item = MenuItem::with_id(app, "show", "Mostrar clipMan", true, None::<&str>)?;
             let clear_item = MenuItem::with_id(app, "clear", "Vaciar historial", true, None::<&str>)?;
+            let retention_on = {
+                let state = handle.state::<Mutex<AppState>>();
+                let st = state.lock().unwrap();
+                st.settings.retention_days != 0
+            };
+            let retention_item = CheckMenuItem::with_id(
+                app,
+                "retention",
+                "Conservar solo la última semana",
+                true,
+                retention_on,
+                None::<&str>,
+            )?;
             let paste_item = CheckMenuItem::with_id(
                 app,
                 "paste",
@@ -574,12 +628,13 @@ pub fn run() {
             let sep3 = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(
                 app,
-                &[&show_item, &sep1, &clear_item, &sep2, &paste_item, &autostart_item, &sep3, &quit_item],
+                &[&show_item, &sep1, &clear_item, &retention_item, &sep2, &paste_item, &autostart_item, &sep3, &quit_item],
             )?;
 
             let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
 
             let paste_handle = paste_item.clone();
+            let retention_handle = retention_item.clone();
             let builder = TrayIconBuilder::with_id("main")
                 .tooltip("clipMan")
                 .menu(&menu)
@@ -592,6 +647,22 @@ pub fn run() {
                         s.items.retain(|i| i.pinned);
                         save_items(app, &s.items);
                         publish(app, &s.items);
+                    }
+                    "retention" => {
+                        // Alternar la retención semanal; al activarla, purgar ya.
+                        let st = app.state::<Mutex<AppState>>();
+                        let enabled = {
+                            let mut s = st.lock().unwrap();
+                            s.settings.retention_days =
+                                if s.settings.retention_days == 0 { DEFAULT_RETENTION_DAYS } else { 0 };
+                            s.settings.retention_days != 0
+                        };
+                        save_settings(app, &st.lock().unwrap().settings);
+                        if enabled {
+                            let mut s = st.lock().unwrap();
+                            prune_old_items(app, &mut s);
+                        }
+                        let _ = retention_handle.set_checked(enabled);
                     }
                     "paste" => {
                         // Toggle persistente del auto-pegado (paste_on_select).
